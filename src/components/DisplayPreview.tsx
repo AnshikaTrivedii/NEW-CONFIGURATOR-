@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { motion } from 'framer-motion';
 import { DisplayConfig, Product, CabinetGrid } from '../types';
 
 interface DisplayPreviewProps {
@@ -24,6 +25,49 @@ export const DisplayPreview: React.FC<DisplayPreviewProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [mediaAspectRatio, setMediaAspectRatio] = useState<number | null>(null);
+
+  // Format the configured dimensions for display using the actual config (same as displayed measurements)
+  const formatConfiguredDimensions = () => {
+    if (!config.width || !config.height || !config.unit) {
+      return null;
+    }
+
+    const unitLabels = {
+      ft: 'ft',
+      m: 'm',
+      mm: 'mm'
+    };
+
+    const unitFullNames = {
+      ft: 'Feet',
+      m: 'Meters',
+      mm: 'Millimeters'
+    };
+
+    // Use the same toDisplayUnit logic that's used for measurements
+    const METERS_TO_FEET = 3.2808399;
+    
+    // Convert mm to display unit
+    const toDisplayUnit = (mm: number, unit: 'm' | 'ft' | 'mm'): string => {
+      if (unit === 'mm') {
+        return mm.toFixed(0);
+      }
+      const meters = mm / 1000;
+      if (unit === 'ft') {
+        return (meters * METERS_TO_FEET).toFixed(2);
+      }
+      return meters.toFixed(2);
+    };
+
+    return {
+      width: toDisplayUnit(config.width, config.unit),
+      height: toDisplayUnit(config.height, config.unit),
+      unit: unitLabels[config.unit],
+      unitName: unitFullNames[config.unit]
+    };
+  };
+
+  const configuredDimensions = formatConfiguredDimensions();
 
   // Helper to get aspect ratio from image
   const getImageAspectRatio = (src: string, cb: (ratio: number) => void) => {
@@ -339,6 +383,92 @@ export const DisplayPreview: React.FC<DisplayPreviewProps> = ({
 
   return (
     <div className="flex flex-col items-center space-y-2 sm:space-y-4 lg:space-y-6 py-2 sm:py-4 lg:py-8 overflow-hidden">
+      {/* Configured Dimensions Display */}
+      {configuredDimensions && (
+        <motion.div
+          initial={{ opacity: 0, y: -20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.5, ease: "easeOut" }}
+          className="w-full mb-2 sm:mb-4"
+        >
+          <div className="relative backdrop-blur-sm bg-gradient-to-r from-orion-50/90 to-orion-100/90 border border-orion-200/60 rounded-xl p-3 sm:p-4 shadow-lg"
+               style={{
+                 boxShadow: '0 4px 16px rgba(14, 165, 233, 0.15), inset 0 1px 0 rgba(255, 255, 255, 0.5)'
+               }}>
+            <div className="absolute inset-0 bg-gradient-to-br from-white/40 to-transparent rounded-xl"></div>
+            <div className="relative z-10">
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={{ delay: 0.2 }}
+                className="flex items-center justify-center gap-2 sm:gap-3 mb-2"
+              >
+                <motion.div
+                  initial={{ scale: 0 }}
+                  animate={{ scale: 1 }}
+                  transition={{ delay: 0.3, type: "spring", stiffness: 200 }}
+                  className="w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-orion-gradient flex items-center justify-center shadow-md"
+                >
+                  <svg className="w-4 h-4 sm:w-5 sm:h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                  </svg>
+                </motion.div>
+                <motion.h3
+                  initial={{ opacity: 0, x: -10 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  transition={{ delay: 0.4 }}
+                  className="text-xs sm:text-sm font-semibold text-orion-900"
+                >
+                  Configured Screen Dimensions
+                </motion.h3>
+              </motion.div>
+              <motion.div
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.5 }}
+                className="flex items-center justify-center gap-3 sm:gap-4 text-center"
+              >
+                <div className="flex items-baseline gap-1">
+                  <motion.span
+                    initial={{ opacity: 0, scale: 0.8 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    transition={{ delay: 0.6, type: "spring" }}
+                    className="text-lg sm:text-xl lg:text-2xl font-bold text-gray-900"
+                  >
+                    {configuredDimensions.width}
+                  </motion.span>
+                  <span className="text-xs sm:text-sm text-gray-600 font-medium">×</span>
+                  <motion.span
+                    initial={{ opacity: 0, scale: 0.8 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    transition={{ delay: 0.7, type: "spring" }}
+                    className="text-lg sm:text-xl lg:text-2xl font-bold text-gray-900"
+                  >
+                    {configuredDimensions.height}
+                  </motion.span>
+                  <motion.span
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    transition={{ delay: 0.8 }}
+                    className="text-sm sm:text-base text-orion-600 font-semibold ml-1"
+                  >
+                    {configuredDimensions.unit}
+                  </motion.span>
+                </div>
+              </motion.div>
+              <motion.p
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={{ delay: 0.9 }}
+                className="text-xs text-gray-600 text-center mt-1 sm:mt-2"
+              >
+                ({configuredDimensions.unitName})
+              </motion.p>
+            </div>
+          </div>
+        </motion.div>
+      )}
+
       {/* Top measurement */}
       <div className="flex items-center space-x-1 sm:space-x-2">
         <div className="h-px bg-gray-300 w-2 sm:w-4 lg:w-8"></div>

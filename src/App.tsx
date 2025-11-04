@@ -1,7 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { DisplayConfigurator } from './components/DisplayConfigurator';
 import { SalesLoginModal } from './components/SalesLoginModal';
+import ConfigurationWizard from './components/ConfigurationWizard';
 import { SalesUser, salesAPI } from './api/sales';
+import { Product } from './types';
+import { ConfigurationProvider } from './context/ConfigurationContext';
 
 type UserRole = 'normal' | 'sales' | 'super';
 
@@ -9,6 +12,9 @@ function App() {
   const [userRole, setUserRole] = useState<UserRole>('normal');
   const [salesUser, setSalesUser] = useState<SalesUser | null>(null);
   const [showSalesLogin, setShowSalesLogin] = useState(false);
+  const [selectedProduct, setSelectedProduct] = useState<Product | undefined>();
+  const [showWizard, setShowWizard] = useState(false);
+  const [hasInitialized, setHasInitialized] = useState(false);
 
   // Check localStorage on mount and validate token
   useEffect(() => {
@@ -38,6 +44,14 @@ function App() {
     checkAuthStatus();
   }, []);
 
+  // Show wizard on initial load if no product is selected (only once)
+  useEffect(() => {
+    if (!hasInitialized && !selectedProduct) {
+      setShowWizard(true);
+      setHasInitialized(true);
+    }
+  }, [selectedProduct, hasInitialized]);
+
   const handleSalesLogin = (user: SalesUser) => {
     console.log('🎯 App.tsx - handleSalesLogin - user:', user);
     console.log('🎯 App.tsx - user.role:', user.role);
@@ -59,20 +73,40 @@ function App() {
     setShowSalesLogin(true);
   };
 
+  const handleWizardComplete = (product: Product, config: any) => {
+    setSelectedProduct(product);
+    setShowWizard(false);
+  };
+
+  const handleProductSelect = (product: Product) => {
+    setSelectedProduct(product);
+    setShowWizard(false);
+  };
+
   return (
-    <>
+    <ConfigurationProvider>
       <SalesLoginModal 
         isOpen={showSalesLogin} 
         onClose={() => setShowSalesLogin(false)}
         onLogin={handleSalesLogin}
       />
+      <ConfigurationWizard 
+        isOpen={showWizard && !selectedProduct}
+        onClose={() => {
+          // Only allow closing if we have a product selected
+          if (selectedProduct) {
+            setShowWizard(false);
+          }
+        }}
+        onComplete={handleWizardComplete}
+      />
       <DisplayConfigurator 
         userRole={userRole}
         salesUser={salesUser}
-        onShowSalesLogin={handleShowSalesLogin}
-        onSalesLogout={handleSalesLogout}
+        initialSelectedProduct={selectedProduct}
+        onProductSelect={handleProductSelect}
       />
-    </>
+    </ConfigurationProvider>
   );
 }
 

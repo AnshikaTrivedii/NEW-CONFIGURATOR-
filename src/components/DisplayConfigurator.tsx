@@ -21,6 +21,7 @@ import { PdfViewModal } from './PdfViewModal';
 import { SalesUser } from '../api/sales';
 import QuotationIdGenerator from '../utils/quotationIdGenerator';
 import { SuperUserDashboard } from './SuperUserDashboard';
+import { useConfiguration } from '../context/ConfigurationContext';
 
 // Configure the PDF worker from a CDN to avoid local path issues.
 // See: https://github.com/wojtekmaj/react-pdf/wiki/Frequently-Asked-Questions#i-am-getting-error-warning-setting-up-fake-worker-failed-cannot-read-property-getdocument-of-undefined
@@ -29,12 +30,25 @@ pdfjs.GlobalWorkerOptions.workerSrc = `//unpkg.com/pdfjs-dist@${pdfjs.version}/b
 interface DisplayConfiguratorProps {
   userRole: 'normal' | 'sales' | 'super';
   salesUser: SalesUser | null;
-  onShowSalesLogin: () => void;
-  onSalesLogout: () => void;
+  initialSelectedProduct?: Product;
+  onProductSelect?: (product: Product) => void;
 }
 
-export const DisplayConfigurator: React.FC<DisplayConfiguratorProps> = ({ userRole, salesUser, onShowSalesLogin, onSalesLogout }) => {
-  const [selectedProduct, setSelectedProduct] = useState<Product | undefined>();
+export const DisplayConfigurator: React.FC<DisplayConfiguratorProps> = ({ 
+  userRole, 
+  salesUser, 
+  initialSelectedProduct,
+  onProductSelect
+}) => {
+  const { screenConfig } = useConfiguration();
+  const [selectedProduct, setSelectedProduct] = useState<Product | undefined>(initialSelectedProduct);
+  
+  // Sync with parent when initial product changes
+  useEffect(() => {
+    if (initialSelectedProduct !== selectedProduct) {
+      setSelectedProduct(initialSelectedProduct);
+    }
+  }, [initialSelectedProduct]);
   
   const {
     config,
@@ -62,6 +76,7 @@ export const DisplayConfigurator: React.FC<DisplayConfiguratorProps> = ({ userRo
   const [quotationId, setQuotationId] = useState<string>('');
   const [isEditMode, setIsEditMode] = useState(false);
   const [showDashboard, setShowDashboard] = useState(false);
+  const [dimensionsInitialized, setDimensionsInitialized] = useState(false);
 
   // New state for processor/controller and mode
   const [selectedController, setSelectedController] = useState<string>('');
@@ -169,7 +184,10 @@ export const DisplayConfigurator: React.FC<DisplayConfiguratorProps> = ({ userRo
     setActiveTab('preview');
     // Auto-select controller on product select
     
-    
+    // Notify parent if callback is provided
+    if (onProductSelect) {
+      onProductSelect(product);
+    }
   };
 
   const handleUserInfoSubmit = async (userData: { fullName: string; email: string; phoneNumber: string; userType: 'End User' | 'Reseller' | 'Channel' }) => {
@@ -367,23 +385,65 @@ export const DisplayConfigurator: React.FC<DisplayConfiguratorProps> = ({ userRo
     updateHeight(newHeight);
   };
 
-  // When a Jumbo product is selected, set the width/height to match the fixed grid
+  // Initialize dimensions from wizard configuration or calculate from product
   useEffect(() => {
-    if (selectedProduct) {
-      if (selectedProduct.category?.toLowerCase().includes('digital standee')) {
-        updateWidth(selectedProduct.cabinetDimensions.width);
-        updateHeight(selectedProduct.cabinetDimensions.height);
-      } else if (jumboGrid) {
-        // For Jumbo Series, use the fixed cabinet dimensions directly
-        updateWidth(selectedProduct.cabinetDimensions.width);
-        updateHeight(selectedProduct.cabinetDimensions.height);
+    if (selectedProduct && !dimensionsInitialized) {
+      // If we have configured dimensions from the wizard, use them (converted to mm)
+      if (screenConfig.width && screenConfig.height && screenConfig.unit) {
+        const convertToMM = (value: number, unit: 'ft' | 'm' | 'mm'): number => {
+          switch (unit) {
+            case 'ft':
+              return value * 304.8; // 1 ft = 304.8 mm
+            case 'm':
+              return value * 1000; // 1 m = 1000 mm
+            case 'mm':
+              return value;
+            default:
+              return value;
+          }
+        };
+
+        const widthMM = convertToMM(screenConfig.width, screenConfig.unit);
+        const heightMM = convertToMM(screenConfig.height, screenConfig.unit);
+        
+        // Set dimensions from wizard config
+        updateWidth(widthMM);
+        updateHeight(heightMM);
+        
+        // Set unit based on wizard config (convert 'ft'/'m'/'mm' to 'ft'/'m')
+        if (screenConfig.unit === 'ft') {
+          updateUnit('ft');
+        } else if (screenConfig.unit === 'm') {
+          updateUnit('m');
+        } else if (screenConfig.unit === 'mm') {
+          updateUnit('m'); // Display mm as meters (since DisplayConfigurator only supports m/ft)
+        }
+        
+        setDimensionsInitialized(true);
       } else {
-        const grid = calculateCabinetGrid(selectedProduct);
-        updateWidth(grid.totalWidth);
-        updateHeight(grid.totalHeight);
+        // No wizard config, calculate from product (existing behavior)
+        if (selectedProduct.category?.toLowerCase().includes('digital standee')) {
+          updateWidth(selectedProduct.cabinetDimensions.width);
+          updateHeight(selectedProduct.cabinetDimensions.height);
+        } else if (jumboGrid) {
+          // For Jumbo Series, use the fixed cabinet dimensions directly
+          updateWidth(selectedProduct.cabinetDimensions.width);
+          updateHeight(selectedProduct.cabinetDimensions.height);
+        } else {
+          const grid = calculateCabinetGrid(selectedProduct);
+          updateWidth(grid.totalWidth);
+          updateHeight(grid.totalHeight);
+        }
+        
+        setDimensionsInitialized(true);
       }
     }
-  }, [selectedProduct]);
+  }, [selectedProduct, screenConfig.width, screenConfig.height, screenConfig.unit, dimensionsInitialized]);
+
+  // Reset initialization flag when product changes
+  useEffect(() => {
+    setDimensionsInitialized(false);
+  }, [selectedProduct?.id]);
 
   // Digital Standee Series price mapping by model and user type
   //const digitalStandeePrices: Record<string, { endUser: number; siChannel: number; reseller: number }> = {
@@ -426,51 +486,6 @@ export const DisplayConfigurator: React.FC<DisplayConfiguratorProps> = ({ userRo
             )}
           </div>
 
-          {/* Sales Login/Logout - Top Right */}
-          <div className="absolute top-3 right-3 sm:top-4 sm:right-4 lg:top-6 lg:right-6">
-            {(() => {
-              console.log('🎯 DisplayConfigurator - userRole:', userRole);
-              console.log('🎯 DisplayConfigurator - salesUser:', salesUser);
-              console.log('🎯 DisplayConfigurator - showDashboard:', showDashboard);
-              return null;
-            })()}
-            {userRole === 'super' ? (
-              <div className="flex items-center space-x-2">
-                <button
-                  onClick={() => setShowDashboard(true)}
-                  className="px-3 py-2 bg-purple-600 text-white text-sm font-medium rounded-lg hover:bg-purple-700 transition-colors"
-                >
-                  Dashboard
-                </button>
-                <span className="text-white text-xs sm:text-sm">{salesUser?.name}</span>
-                <button
-                  onClick={onSalesLogout}
-                  className="px-3 py-1.5 bg-red-600 text-white text-xs sm:text-sm font-medium rounded-lg hover:bg-red-700 transition-colors"
-                >
-                  Logout
-                </button>
-              </div>
-            ) : userRole === 'sales' ? (
-              <div className="flex items-center space-x-2">
-                <span className="text-white text-xs sm:text-sm">{salesUser?.name}</span>
-                <button
-                  onClick={onSalesLogout}
-                  className="px-3 py-1.5 bg-red-600 text-white text-xs sm:text-sm font-medium rounded-lg hover:bg-red-700 transition-colors"
-                >
-                  Logout
-                </button>
-              </div>
-            ) : (
-              <button
-                onClick={onShowSalesLogin}
-                className="px-4 py-2 bg-blue-600 text-white text-sm font-bold rounded-lg hover:bg-blue-700 transition-colors border-2 border-white"
-              >
-                🔐 SALES LOGIN
-              </button>
-            )}
-          </div>
-
-
           {/* Logo - Top Left */}
           <div className="absolute top-3 left-3 sm:top-4 sm:left-4 lg:top-6 lg:left-6">
             <img 
@@ -502,13 +517,14 @@ export const DisplayConfigurator: React.FC<DisplayConfiguratorProps> = ({ userRo
         )}
 
         {/* Sidebar */}
-        <div className={`
-          fixed lg:relative inset-y-0 left-0 z-50 lg:z-auto
-          transform ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'} lg:translate-x-0
-          transition-transform duration-300 ease-in-out
-          w-72 sm:w-80 flex-shrink-0 border-r border-gray-200 bg-white
-          lg:block
-        `}>
+        {selectedProduct && (
+          <div className={`
+            fixed lg:relative inset-y-0 left-0 z-50 lg:z-auto
+            transform ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'} lg:translate-x-0
+            transition-transform duration-300 ease-in-out
+            w-72 sm:w-80 flex-shrink-0 border-r border-gray-200 bg-white
+            lg:block
+          `}>
           <ProductSidebar
             selectedProduct={selectedProduct}
             cabinetGrid={fixedCabinetGrid}
@@ -526,105 +542,133 @@ export const DisplayConfigurator: React.FC<DisplayConfiguratorProps> = ({ userRo
             redundancyEnabled={redundancyEnabled}
           />
         </div>
+        )}
 
         {/* Main Content Area */}
         <div className="flex-1">
-          {/* Mobile Instruction Banner */}
-          <div className="lg:hidden bg-gray-50 border-b border-gray-200 p-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center space-x-2">
-                <svg className="w-4 h-4 text-black" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                </svg>
-                <span className="text-xs text-gray-800">Tap the menu button (☰) to access product settings</span>
+          {/* Mobile Instruction Banner - Only show when product is selected */}
+          {selectedProduct && (
+            <div className="lg:hidden bg-gray-50 border-b border-gray-200 p-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center space-x-2">
+                  <svg className="w-4 h-4 text-black" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                  </svg>
+                  <span className="text-xs text-gray-800">Tap the menu button (☰) to access product settings</span>
+                </div>
+                <button
+                  onClick={() => setIsSidebarOpen(true)}
+                  className="text-black hover:text-gray-800 text-xs font-medium"
+                >
+                  Open Menu
+                </button>
               </div>
-              <button
-                onClick={() => setIsSidebarOpen(true)}
-                className="text-black hover:text-gray-800 text-xs font-medium"
-              >
-                Open Menu
-              </button>
             </div>
-          </div>
+          )}
 
           <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-3 sm:py-6 lg:py-8 space-y-3 sm:space-y-6 lg:space-y-8">
 
-            {/* Controls */}
-            <div className="bg-white rounded-xl shadow-sm border p-3 sm:p-6">
-              <div className="space-y-3 sm:space-y-6">
-                <DimensionControls
-                  config={config}
-                  onWidthChange={updateWidth}
-                  onHeightChange={updateHeight}
-                  onUnitChange={updateUnit}
-                  selectedProduct={selectedProduct}
-                />
-                <AspectRatioSelector
-                  aspectRatios={aspectRatios}
-                  selectedRatio={config.aspectRatio}
-                  onRatioChange={updateAspectRatio}
-                />
+            {/* Welcome Message - Show when no product selected */}
+            {!selectedProduct && (
+              <div className="text-center py-20 animate-fade-in">
+                <div className="w-24 h-24 mx-auto mb-6 rounded-full bg-orion-gradient flex items-center justify-center shadow-lg">
+                  <Package className="w-12 h-12 text-white" />
+                </div>
+                <h2 className="text-5xl font-bold text-gray-900 mb-4 bg-gradient-to-r from-orion-600 to-orion-400 bg-clip-text text-transparent">
+                  Welcome to Orion LED Configurator
+                </h2>
+                <p className="text-xl text-gray-600 mb-8">
+                  Start by completing the configuration wizard to find your perfect LED display
+                </p>
+                <div className="flex items-center justify-center gap-2">
+                  <div className="w-3 h-3 bg-orion-600 rounded-full animate-bounce"></div>
+                  <div className="w-3 h-3 bg-orion-600 rounded-full animate-bounce" style={{ animationDelay: '0.1s' }}></div>
+                  <div className="w-3 h-3 bg-orion-600 rounded-full animate-bounce" style={{ animationDelay: '0.2s' }}></div>
+                </div>
               </div>
-            </div>
+            )}
 
-            {/* Tabs Section */}
-            <div className="mb-3 sm:mb-6 lg:mb-8">
-              <div className="flex flex-wrap gap-1 sm:gap-2 mb-2">
-                {/* Always show preview tab */}
-                <button
-                  className={`px-2 sm:px-3 lg:px-4 py-1.5 sm:py-2 rounded text-xs sm:text-sm lg:text-base ${activeTab === 'preview' ? 'bg-black text-white' : 'bg-gray-200'}`}
-                  onClick={() => setActiveTab('preview')}
-                >
-                  Preview
-                </button>
-
-                {/* Show other tabs only when product is selected */}
-                {selectedProduct && (
-                  <>
-                    <button
-                      className={`px-2 sm:px-3 lg:px-4 py-1.5 sm:py-2 rounded text-xs sm:text-sm lg:text-base ${activeTab === 'data' ? 'bg-black text-white' : 'bg-gray-200'}`}
-                      onClick={() => setActiveTab('data')}
-                    >
-                      Data Wiring
-                    </button>
-                                          <button
-                        className={`px-2 sm:px-3 lg:px-4 py-1.5 sm:py-2 rounded text-xs sm:text-sm lg:text-base ${activeTab === 'power' ? 'bg-black text-white' : 'bg-gray-200'}`}
-                        onClick={() => setActiveTab('power')}
-                      >
-                      Power Wiring
-                    </button>
-                  </>
-                )}
-              </div>
-
-              <div className="bg-white rounded-xl shadow-sm border p-2 sm:p-4">
-                {activeTab === 'preview' && (
-                  <DisplayPreview
+            {/* Controls - Only show when product is selected */}
+            {selectedProduct && (
+              <div className="bg-white rounded-xl shadow-sm border p-3 sm:p-6">
+                <div className="space-y-3 sm:space-y-6">
+                  <DimensionControls
                     config={config}
-                    displayDimensions={displayDimensions}
+                    onWidthChange={updateWidth}
+                    onHeightChange={updateHeight}
+                    onUnitChange={updateUnit}
                     selectedProduct={selectedProduct}
-                    cabinetGrid={fixedCabinetGrid}
                   />
-                )}
-
-                {selectedProduct && activeTab === 'data' && (
-                  <DataWiringView 
-                  product={selectedProduct} 
-                  cabinetGrid={fixedCabinetGrid} 
-                  redundancyEnabled={redundancyEnabled}
-                  onRedundancyChange={setRedundancyEnabled}
-                  controllerSelection={controllerSelection}
+                  <AspectRatioSelector
+                    aspectRatios={aspectRatios}
+                    selectedRatio={config.aspectRatio}
+                    onRatioChange={updateAspectRatio}
                   />
-                )}
-
-                {selectedProduct && activeTab === 'power' && (
-                  <PowerWiringView product={selectedProduct} cabinetGrid={fixedCabinetGrid} />
-                )}
+                </div>
               </div>
-            </div>
+            )}
 
-            {/* Product Selection */}
-            <div className="bg-white rounded-xl shadow-sm border p-3 sm:p-6">
+            {/* Tabs Section - Only show when product is selected */}
+            {selectedProduct && (
+              <div className="mb-3 sm:mb-6 lg:mb-8">
+                <div className="flex flex-wrap gap-1 sm:gap-2 mb-2">
+                  {/* Always show preview tab */}
+                  <button
+                    className={`px-2 sm:px-3 lg:px-4 py-1.5 sm:py-2 rounded text-xs sm:text-sm lg:text-base ${activeTab === 'preview' ? 'bg-black text-white' : 'bg-gray-200'}`}
+                    onClick={() => setActiveTab('preview')}
+                  >
+                    Preview
+                  </button>
+
+                  {/* Show other tabs only when product is selected */}
+                  {selectedProduct && (
+                    <>
+                      <button
+                        className={`px-2 sm:px-3 lg:px-4 py-1.5 sm:py-2 rounded text-xs sm:text-sm lg:text-base ${activeTab === 'data' ? 'bg-black text-white' : 'bg-gray-200'}`}
+                        onClick={() => setActiveTab('data')}
+                      >
+                        Data Wiring
+                      </button>
+                                            <button
+                          className={`px-2 sm:px-3 lg:px-4 py-1.5 sm:py-2 rounded text-xs sm:text-sm lg:text-base ${activeTab === 'power' ? 'bg-black text-white' : 'bg-gray-200'}`}
+                          onClick={() => setActiveTab('power')}
+                        >
+                        Power Wiring
+                      </button>
+                    </>
+                  )}
+                </div>
+
+                <div className="bg-white rounded-xl shadow-sm border p-2 sm:p-4">
+                  {activeTab === 'preview' && (
+                    <DisplayPreview
+                      config={config}
+                      displayDimensions={displayDimensions}
+                      selectedProduct={selectedProduct}
+                      cabinetGrid={fixedCabinetGrid}
+                    />
+                  )}
+
+                  {selectedProduct && activeTab === 'data' && (
+                    <DataWiringView 
+                    product={selectedProduct} 
+                    cabinetGrid={fixedCabinetGrid} 
+                    redundancyEnabled={redundancyEnabled}
+                    onRedundancyChange={setRedundancyEnabled}
+                    controllerSelection={controllerSelection}
+                    />
+                  )}
+
+                  {selectedProduct && activeTab === 'power' && (
+                    <PowerWiringView product={selectedProduct} cabinetGrid={fixedCabinetGrid} />
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Product Selection - Only show when product is selected */}
+            {selectedProduct && (
+              <div className="bg-white rounded-xl shadow-sm border p-3 sm:p-6">
               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-4">
                 <div className="flex items-center space-x-2 sm:space-x-3">
                   <Package className="text-black" size={18} />
@@ -784,21 +828,23 @@ export const DisplayConfigurator: React.FC<DisplayConfiguratorProps> = ({ userRo
                   )}
                 </div>
               )}
-            </div>
+              </div>
+            )}
 
-            {/* Summary */}
-            <div className="bg-white rounded-xl shadow-sm border p-3 sm:p-6">
-              <h3 className="text-sm sm:text-base lg:text-lg font-semibold text-gray-900 mb-3 sm:mb-4">Configuration Summary</h3>
-              <ConfigurationSummary
-                config={config}
-                cabinetGrid={fixedCabinetGrid}
-                selectedProduct={selectedProduct}
-                processor={selectedController}
-                mode={selectedMode}
-              />
-              
-              {/* Action Buttons */}
-              {selectedProduct && (
+            {/* Summary - Only show when product is selected */}
+            {selectedProduct && (
+              <div className="bg-white rounded-xl shadow-sm border p-3 sm:p-6">
+                <h3 className="text-sm sm:text-base lg:text-lg font-semibold text-gray-900 mb-3 sm:mb-4">Configuration Summary</h3>
+                <ConfigurationSummary
+                  config={config}
+                  cabinetGrid={fixedCabinetGrid}
+                  selectedProduct={selectedProduct}
+                  processor={selectedController}
+                  mode={selectedMode}
+                />
+                
+                {/* Action Buttons */}
+                {selectedProduct && (
                 <div className="mt-6 flex flex-col sm:flex-row gap-3 justify-center">
                   {/* Normal Users - Only See Quote Button */}
                   {userRole === 'normal' && (
@@ -865,6 +911,7 @@ export const DisplayConfigurator: React.FC<DisplayConfiguratorProps> = ({ userRo
                 </div>
               )}
             </div>
+            )}
           </div>
         </div>
       </div>
